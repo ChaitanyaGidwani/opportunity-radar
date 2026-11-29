@@ -1,4 +1,4 @@
-import type { Opportunity } from "./types";
+import type { Opportunity, Profile } from "./types";
 
 const MS_DAY = 86_400_000;
 const MS_HOUR = 3_600_000;
@@ -12,6 +12,12 @@ export interface DeadlineInfo {
   urgency: "imminent" | "soon" | "approaching" | "normal" | "passed" | "none";
 }
 
+/**
+ * Standardized deadline calculator:
+ * Uses UTC timestamp comparisons. For > 24 hours, uses ceiling calendar days
+ * so 1.5 days (e.g. 28 Nov to 30 Nov) is rendered consistently as "2 days left"
+ * rather than truncating to "1 day left".
+ */
 export function deadlineInfo(deadline: string | undefined, now = Date.now()): DeadlineInfo {
   if (!deadline) {
     return { ms: Infinity, days: Infinity, hours: Infinity, label: "Rolling", urgency: "none" };
@@ -19,17 +25,24 @@ export function deadlineInfo(deadline: string | undefined, now = Date.now()): De
   const t = new Date(deadline).getTime();
   if (isNaN(t)) return { ms: Infinity, days: Infinity, hours: Infinity, label: "Rolling", urgency: "none" };
   const ms = t - now;
-  const days = Math.floor(ms / MS_DAY);
-  const hours = Math.floor(ms / MS_HOUR);
 
-  if (ms <= 0) return { ms, days, hours, label: "Closed", urgency: "passed" };
+  if (ms <= 0) return { ms, days: 0, hours: 0, label: "Closed", urgency: "passed" };
+
+  const hours = Math.floor(ms / MS_HOUR);
+  const days = Math.ceil(ms / MS_DAY);
 
   let label: string;
-  if (ms < MS_HOUR) label = `${Math.max(1, Math.floor(ms / 60000))} min left`;
-  else if (ms < MS_DAY) label = `${hours} hr${hours === 1 ? "" : "s"} left`;
-  else if (days < 31) label = `${days} day${days === 1 ? "" : "s"} left`;
-  else if (days < 365) label = `${Math.round(days / 30)} mo left`;
-  else label = `${Math.round(days / 365)} yr left`;
+  if (ms < MS_HOUR) {
+    label = `${Math.max(1, Math.floor(ms / 60000))} min left`;
+  } else if (ms < 24 * MS_HOUR) {
+    label = `${hours} hr${hours === 1 ? "" : "s"} left`;
+  } else if (days < 31) {
+    label = `${days} day${days === 1 ? "" : "s"} left`;
+  } else if (days < 365) {
+    label = `${Math.round(days / 30)} mo left`;
+  } else {
+    label = `${Math.round(days / 365)} yr left`;
+  }
 
   let urgency: DeadlineInfo["urgency"];
   if (ms < 24 * MS_HOUR) urgency = "imminent";
@@ -52,23 +65,26 @@ export function formatCurrency(amount: number, currency = "INR"): string {
     if (amount >= 1e5) return `${sym}${(amount / 1e5).toFixed(amount % 1e5 === 0 ? 0 : 1)} L`;
     return `${sym}${INR.format(amount)}`;
   }
-  if (amount >= 1000) return `${sym}${USD.format(amount)}`;
   return `${sym}${USD.format(amount)}`;
 }
 
 /** Human "value" string per category for the card's hero metric. */
 export function valueLabel(o: Opportunity): { value: string; note: string } | null {
-  if (o.category === "internship" && (o.stipendMin != null || o.stipendMax != null)) {
-    const cur = o.currency ?? "INR";
-    const per = o.stipendPeriod ?? "month";
-    const perShort = per === "month" ? "/mo" : per === "year" ? "/yr" : per === "week" ? "/wk" : "";
-    if (o.stipendMin === 0 && (o.stipendMax === 0 || o.stipendMax == null)) {
-      return { value: "Unpaid", note: "" };
+  if (o.category === "internship") {
+    if (o.stipendMin != null || o.stipendMax != null) {
+      const cur = o.currency ?? "INR";
+      const per = o.stipendPeriod ?? "month";
+      const perShort = per === "month" ? "/mo" : per === "year" ? "/yr" : per === "week" ? "/wk" : "";
+      if (o.stipendMin === 0 && (o.stipendMax === 0 || o.stipendMax == null)) {
+        return { value: "Unpaid", note: "" };
+      }
+      if (o.stipendMin != null && o.stipendMax != null && o.stipendMin !== o.stipendMax) {
+        return { value: `${formatCurrency(o.stipendMin, cur)}–${formatCurrency(o.stipendMax, cur)}`, note: perShort };
+      }
+      return { value: formatCurrency((o.stipendMax ?? o.stipendMin)!, cur), note: perShort };
     }
-    if (o.stipendMin != null && o.stipendMax != null && o.stipendMin !== o.stipendMax) {
-      return { value: `${formatCurrency(o.stipendMin, cur)}–${formatCurrency(o.stipendMax, cur)}`, note: perShort };
-    }
-    return { value: formatCurrency((o.stipendMax ?? o.stipendMin)!, cur), note: perShort };
+    // Reject/unparsed stipend falls back to "Not disclosed"
+    return { value: "Not disclosed", note: "" };
   }
   if (o.category === "scholarship" && o.awardAmount != null) {
     return { value: formatCurrency(o.awardAmount, o.currency ?? "INR"), note: "award" };
@@ -77,6 +93,33 @@ export function valueLabel(o: Opportunity): { value: string; note: string } | nu
     return { value: formatCurrency(o.prizeAmount, o.currency ?? "USD"), note: "prize pool" };
   }
   return null;
+}
+
+/**
+ * Remove baked-in countdown strings from summaries so that cards and modals
+ * never disagree with dynamic countdowns.
+ */
+export function cleanSummary(summary: string | undefined): string | undefined {
+  if (!summary) return undefined;
+  return (
+    summary
+      .replace(/(?:·\s*)?\b\d+\s*(?:days?|hours?|hrs?|mins?|weeks?|months?)\s*left(?:\s*to\s*submission)?\b(?:\s*·)?/gi, "")
+      .replace(/\s*·\s*·\s*/g, " · ")
+      .replace(/^[\s·]+|[\s·]+$/g, "")
+      .trim() || undefined
+  );
+}
+
+/**
+ * Label for card match indicator:
+ * If user is not onboarded, do not display a fake personalized match %,
+ * label as "Popular" or "Trending".
+ */
+export function matchBadgeLabel(scorePct: number, profile?: Profile): string {
+  if (!profile || !profile.onboarded) {
+    return scorePct >= 50 ? "Trending" : "Popular";
+  }
+  return `${scorePct}%`;
 }
 
 export function relativeTime(iso: string | undefined, now = Date.now()): string {
@@ -94,14 +137,14 @@ export function formatDate(iso: string | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (isNaN(+d)) return "";
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export function formatDateTime(iso: string | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (isNaN(+d)) return "";
-  return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 }
 
 export const CATEGORY_META: Record<

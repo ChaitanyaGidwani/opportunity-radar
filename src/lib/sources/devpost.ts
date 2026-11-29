@@ -1,6 +1,6 @@
 import type { Opportunity, SourceAdapter } from "../types";
 import { buildTags } from "../normalize";
-import { parseMoney, parseRangeEnd, parseRangeStart } from "../parse";
+import { parsePrizePool, parseRangeEnd, parseRangeStart } from "../parse";
 import { BOT_UA, buildOpportunity, fetchJson, snippet } from "./_shared";
 
 // Devpost public JSON — verified live 2026-06-22, zero-auth.
@@ -35,7 +35,7 @@ function normalize(h: DevpostHackathon): Opportunity | null {
   const loc = h.displayed_location?.location;
   const isRemote = !!loc && /online|virtual|anywhere/i.test(loc);
   const prizeText = h.prize_amount ? h.prize_amount.replace(/<[^>]*>/g, "") : undefined;
-  const money = parseMoney(prizeText);
+  const money = parsePrizePool(prizeText, h.title, "USD");
   const themeNames = (h.themes ?? []).map((t) => t.name);
 
   return buildOpportunity("devpost", "Devpost", {
@@ -44,7 +44,7 @@ function normalize(h: DevpostHackathon): Opportunity | null {
     organization: h.organization_name?.trim(),
     sourceUrl: h.url,
     summary: snippet(
-      [themeNames.join(", "), loc, h.time_left_to_submission].filter(Boolean).join(" · "),
+      [themeNames.join(", "), loc].filter(Boolean).join(" · "),
     ),
     location: loc,
     isRemote,

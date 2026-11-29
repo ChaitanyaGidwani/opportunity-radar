@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Opportunity, SourceRun } from "./types";
+import { canBeInternship } from "./classify";
+import { dedupeOpportunities } from "./dedupe";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Server-side corpus cache. The frontend NEVER scrapes per request — it reads
@@ -25,11 +27,24 @@ export const CORPUS_TTL_MS = 30 * 60 * 1000; // 30 min
 let memory: Corpus | null = null;
 let inflight: Promise<Corpus> | null = null;
 
+function sanitizeCorpus(corpus: Corpus): Corpus {
+  const sanitized = corpus.opportunities.filter((o) => {
+    if (o.category === "internship") {
+      return canBeInternship(o.title, { deadline: o.deadline, organization: o.organization, source: o.source });
+    }
+    return true;
+  });
+  const deduped = dedupeOpportunities(sanitized);
+  return { ...corpus, opportunities: deduped };
+}
+
 async function readDisk(): Promise<Corpus | null> {
   try {
     const raw = await fs.readFile(CACHE_FILE, "utf-8");
     const parsed = JSON.parse(raw) as Corpus;
-    if (parsed && Array.isArray(parsed.opportunities)) return parsed;
+    if (parsed && Array.isArray(parsed.opportunities)) {
+      return sanitizeCorpus(parsed);
+    }
     return null;
   } catch {
     return null;
@@ -64,9 +79,10 @@ export async function peekCorpus(): Promise<Corpus | null> {
 }
 
 export async function setCorpus(corpus: Corpus): Promise<Corpus> {
-  memory = corpus;
-  await writeDisk(corpus);
-  return corpus;
+  const sanitized = sanitizeCorpus(corpus);
+  memory = sanitized;
+  await writeDisk(sanitized);
+  return sanitized;
 }
 
 /**

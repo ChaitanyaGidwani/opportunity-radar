@@ -152,7 +152,7 @@ export function scoreOpportunity(
   };
 
   const w = ctx.weights;
-  const breakdown: ScoreBreakdown = {
+  const rawBreakdown: ScoreBreakdown = {
     skill: raw.skill * (w.skill ?? 0),
     interest: raw.interest * (w.interest ?? 0),
     recency: raw.recency * (w.recency ?? 0),
@@ -160,11 +160,49 @@ export function scoreOpportunity(
     popularity: raw.popularity * (w.popularity ?? 0),
     location: raw.location * (w.location ?? 0),
   };
-  const score = clamp(
-    breakdown.skill + breakdown.interest + breakdown.recency + breakdown.urgency + breakdown.popularity + breakdown.location,
+  const rawTotal = clamp(
+    rawBreakdown.skill +
+      rawBreakdown.interest +
+      rawBreakdown.recency +
+      rawBreakdown.urgency +
+      rawBreakdown.popularity +
+      rawBreakdown.location,
     0,
     1,
   );
+  const targetTotal = Math.round(rawTotal * 100);
+
+  // Apportion integer percentage contributions so their sum strictly equals targetTotal (Hare-Niemeyer method)
+  const signalKeys: (keyof ScoreBreakdown)[] = ["skill", "interest", "urgency", "recency", "popularity", "location"];
+  const unrounded = signalKeys.map((k) => ({
+    key: k,
+    value: (rawBreakdown[k] ?? 0) * 100,
+    floor: Math.floor((rawBreakdown[k] ?? 0) * 100),
+    rem: (rawBreakdown[k] ?? 0) * 100 - Math.floor((rawBreakdown[k] ?? 0) * 100),
+  }));
+
+  const currentSum = unrounded.reduce((sum, item) => sum + item.floor, 0);
+  let deficit = targetTotal - currentSum;
+
+  // Sort by remainder descending to distribute deficit
+  unrounded.sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < unrounded.length && deficit > 0; i++) {
+    unrounded[i].floor += 1;
+    deficit -= 1;
+  }
+
+  const breakdown: ScoreBreakdown = {
+    skill: 0,
+    interest: 0,
+    recency: 0,
+    urgency: 0,
+    popularity: 0,
+    location: 0,
+  };
+  for (const item of unrounded) {
+    breakdown[item.key] = item.floor / 100;
+  }
+  const score = targetTotal / 100;
 
   const reasons = buildReasons(o, profile, raw, breakdown, skill.matched, ctx.now, prox);
   const matchLevel: 1 | 2 | 3 = score >= 0.66 ? 3 : score >= 0.42 ? 2 : 1;

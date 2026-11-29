@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Filter, Activity, Inbox, AlertTriangle, CheckCircle2, XCircle, Star, X, ArrowRight, ArrowLeft, Sparkles } from "lucide-react";
 import type { Category, ScoredOpportunity, SourceRun } from "@/lib/types";
-import type { Facets, FilterState, SortKey } from "@/lib/feed";
+import type { Facets, FilterState, SortKey, CountsExplanation } from "@/lib/feed";
 import { useProfile } from "@/store/profile";
 import { OpportunityCard } from "./opportunity-card";
 import { OpportunityDetail } from "./opportunity-detail";
@@ -22,6 +22,8 @@ interface FeedResponse {
   eligibleTotal: number;
   updatedAt: string;
   runs: SourceRun[];
+  countsExplanation?: CountsExplanation;
+  auditSummary?: string;
 }
 
 export function FeedClient({ initialCategory }: { initialCategory?: Category } = {}) {
@@ -277,7 +279,7 @@ export function FeedClient({ initialCategory }: { initialCategory?: Category } =
                 <OpportunityCard key={s.opportunity.id} scored={s} onOpen={setSelected} index={i} />
               ))}
             </div>
-            <SourceHealth runs={data.runs} />
+            <SourceHealth runs={data.runs} countsExplanation={data.countsExplanation} />
           </>
         )}
       </div>
@@ -333,7 +335,13 @@ function EmptyBox({
   );
 }
 
-function SourceHealth({ runs }: { runs: SourceRun[] }) {
+function SourceHealth({
+  runs,
+  countsExplanation,
+}: {
+  runs: SourceRun[];
+  countsExplanation?: CountsExplanation;
+}) {
   const [open, setOpen] = useState(false);
   if (!runs?.length) return null;
   const ok = runs.filter((r) => r.ok).length;
@@ -343,7 +351,10 @@ function SourceHealth({ runs }: { runs: SourceRun[] }) {
       <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-2 text-[13px] text-ink-2">
         <Activity size={15} className="text-signal-500" />
         <span className="font-medium text-ink">{ok}/{runs.length} sources live</span>
-        <span className="text-ink-3">· {total} listings aggregated</span>
+        <span className="text-ink-3">
+          · {total} listings aggregated
+          {countsExplanation && ` (${countsExplanation.explanation})`}
+        </span>
         <span className="ml-auto text-ink-3">{open ? "Hide" : "Details"}</span>
       </button>
       {open && (

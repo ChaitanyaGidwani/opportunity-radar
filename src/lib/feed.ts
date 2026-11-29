@@ -33,6 +33,15 @@ export interface Facets {
   topTags: { tag: string; count: number }[];
 }
 
+export interface CountsExplanation {
+  totalAggregated: number;
+  corpusCount: number;
+  duplicatesMerged: number;
+  expiredFiltered: number;
+  liveCount: number;
+  explanation: string;
+}
+
 export interface FeedResult {
   items: ScoredOpportunity[];
   facets: Facets;
@@ -41,6 +50,9 @@ export interface FeedResult {
   total: number;
   /** Count of all eligible (pre-filter) items. */
   eligibleTotal: number;
+  /** Reconciles the gap between raw aggregated listings across all sources and live listings. */
+  countsExplanation: CountsExplanation;
+  auditSummary: string;
 }
 
 function daysLeft(deadline: string | undefined, now: number): number | null {
@@ -177,5 +189,36 @@ export function buildFeed(
     ordered = [...local, ...online];
   }
   const items = ordered.slice(0, 200);
-  return { items, facets, broadened, total: filtered.length, eligibleTotal: ranked.length };
+
+  // Compute reconciled counts explanation
+  const totalAggregated = (corpus.runs || []).reduce((n, r) => n + (r.count || 0), 0);
+  const corpusCount = corpus.opportunities.length;
+  const duplicatesMerged = Math.max(0, totalAggregated - corpusCount);
+  const expiredFiltered = corpus.opportunities.filter((o) => {
+    if (!o.deadline) return false;
+    const t = new Date(o.deadline).getTime();
+    return !isNaN(t) && t < now;
+  }).length;
+  const liveCount = ranked.length;
+
+  const countsExplanation: CountsExplanation = {
+    totalAggregated,
+    corpusCount,
+    duplicatesMerged,
+    expiredFiltered,
+    liveCount,
+    explanation: `${duplicatesMerged} duplicates merged, ${expiredFiltered} expired/closed listings filtered out`,
+  };
+
+  const auditSummary = `${totalAggregated} aggregated across sources → ${corpusCount} deduplicated → ${liveCount} live active listings (${countsExplanation.explanation})`;
+
+  return {
+    items,
+    facets,
+    broadened,
+    total: filtered.length,
+    eligibleTotal: ranked.length,
+    countsExplanation,
+    auditSummary,
+  };
 }

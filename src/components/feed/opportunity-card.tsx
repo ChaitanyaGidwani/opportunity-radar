@@ -6,9 +6,10 @@ import { CardBanner, OrgLogo } from "./media";
 import { CATEGORY_COLOR, CATEGORY_ICON, CATEGORY_LABEL } from "./category-icon";
 import { DeadlineCountdown } from "./deadline-countdown";
 import { PingBar } from "../brand/ping-bar";
-import { valueLabel } from "@/lib/format";
+import { valueLabel, formatDate, matchBadgeLabel } from "@/lib/format";
 import { logoCandidates } from "@/lib/logo";
 import { useCollections } from "@/store/collections";
+import { useProfile } from "@/store/profile";
 import { useToastStore } from "@/store/toast";
 import { cn } from "@/lib/utils";
 import { AISmartTagsInline } from "../ai/ai-smart-tags";
@@ -30,11 +31,13 @@ export function OpportunityCard({
   const saved = useCollections((s) => s.saved.includes(o.id));
   const toggleSaved = useCollections((s) => s.toggleSaved);
   const pushToast = useToastStore((s) => s.push);
+  const profile = useProfile((s) => s.profile);
   const val = valueLabel(o);
   const color = CATEGORY_COLOR[o.category];
   const Icon = CATEGORY_ICON[o.category];
   const logos = logoCandidates(o.logoUrl, o.sourceUrl);
   const pct = Math.round(scored.score * 100);
+  const badgeLabel = matchBadgeLabel(pct, profile);
 
   const onSave = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -84,9 +87,12 @@ export function OpportunityCard({
 
   const footer = (
     <div className="mt-auto flex items-center justify-between gap-3 border-t border-line pt-3">
-      <DeadlineCountdown deadline={o.deadline} />
+      <div className="flex flex-col">
+        <DeadlineCountdown deadline={o.deadline} />
+        {o.deadline && <span className="mt-0.5 text-[11px] text-ink-3">{formatDate(o.deadline)}</span>}
+      </div>
       {val && (
-        <span className="font-mono text-[13px] text-ink">
+        <span className="font-mono text-[13px] text-ink text-right">
           <span className="font-semibold">{val.value}</span>
           {val.note && <span className="ml-1 text-[11px] text-ink-3">{val.note}</span>}
         </span>
@@ -108,9 +114,9 @@ export function OpportunityCard({
   };
 
   const matchGlyph = (
-    <span className="flex shrink-0 items-center gap-1.5" title={`Match ${pct}%`}>
+    <span className="flex shrink-0 items-center gap-1.5" title={profile.onboarded ? `Match ${pct}%` : badgeLabel}>
       <PingBar level={scored.matchLevel} />
-      <span className="font-mono text-[11px] text-ink-3 tabular-nums">{pct}%</span>
+      <span className="font-mono text-[11px] text-ink-3 tabular-nums">{badgeLabel}</span>
     </span>
   );
 

@@ -155,7 +155,6 @@ function normalize(item: UnstopItem, category: Category): Opportunity | null {
   const summaryBits = [
     skillNames.slice(0, 4).join(", "),
     orgName ? `by ${orgName}` : undefined,
-    item.regnRequirements?.remain_days,
   ].filter(Boolean);
 
   const base = {

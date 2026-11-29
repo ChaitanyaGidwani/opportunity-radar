@@ -11,8 +11,10 @@ import {
   X,
   ShieldCheck,
   Download,
+  AlertCircle,
 } from "lucide-react";
 import type { ScoreBreakdown, ScoredOpportunity } from "@/lib/types";
+import { getEligibilityDisplayStatus } from "@/lib/eligibility";
 import { Modal } from "../ui/modal";
 import { Button } from "../ui/button";
 import { Tag } from "../ui/primitives";
@@ -54,20 +56,38 @@ function EligibilityChips({ scored }: { scored: ScoredOpportunity }) {
   if (e?.gender) chips.push(e.gender === "female" ? "Women candidates" : "Men candidates");
   if (e?.states?.length) chips.push(...e.states.map((s) => STATE_LABELS[s] ?? s));
 
+  const status = getEligibilityDisplayStatus(e);
+
   return (
     <div className="flex flex-wrap gap-1.5">
       {chips.length === 0 ? (
-        <span className="inline-flex items-center gap-1.5 text-[13px] text-success">
-          <ShieldCheck size={14} /> Open to all — no eligibility restrictions detected
-        </span>
-      ) : (
-        chips.map((c, i) => (
-          <span key={i} className="rounded-md border border-line bg-elevated px-2 py-0.5 text-[12px] text-ink-2">
-            {c}
+        status.openToAll ? (
+          <span className="inline-flex items-center gap-1.5 text-[13px] text-success">
+            <ShieldCheck size={14} /> {status.label}
           </span>
-        ))
+        ) : (
+          <div className="w-full space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[13px] text-amber">
+                <AlertCircle size={14} /> {status.label}
+              </span>
+              <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-3">
+                {status.confidenceLabel}
+              </span>
+            </div>
+            {e?.raw && <p className="mt-1 w-full text-[12px] leading-relaxed text-ink-3">“{e.raw}”</p>}
+          </div>
+        )
+      ) : (
+        <>
+          {chips.map((c, i) => (
+            <span key={i} className="rounded-md border border-line bg-elevated px-2 py-0.5 text-[12px] text-ink-2">
+              {c}
+            </span>
+          ))}
+          {e?.raw && <p className="mt-1 w-full text-[12px] leading-relaxed text-ink-3">“{e.raw}”</p>}
+        </>
       )}
-      {e?.raw && <p className="mt-1 w-full text-[12px] leading-relaxed text-ink-3">“{e.raw}”</p>}
     </div>
   );
 }

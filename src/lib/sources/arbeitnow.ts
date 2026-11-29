@@ -2,6 +2,7 @@ import type { Opportunity, SourceAdapter, Eligibility } from "../types";
 import { buildOpportunity, fetchJson, snippet, BOT_UA, BROWSER_UA } from "./_shared";
 import { buildTags } from "../normalize";
 import { parseMoney, toISO } from "../parse";
+import { canBeInternship } from "../classify";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Arbeitnow public job board API — verified live 2026-06-22, zero-auth, clean JSON.
@@ -56,13 +57,21 @@ function normalize(job: ArbeitnowJob): Opportunity | null {
   if (!job.url || !job.title) return null;
 
   const title = job.title.replace(/\s+/g, " ").trim();
+  if (!canBeInternship(title, { source: "arbeitnow", organization: job.company_name })) return null;
   const summary = snippet(job.description) ?? undefined;
   const location = job.location?.trim() || undefined;
   const tags = job.tags ?? [];
 
   // Money is not a structured field here; mine it from the description if present
-  // (some posts list a salary). Treat as monthly stipend for the internship card.
-  const money = parseMoney(job.description);
+  // using EUR as default currency (German market) and strict compensation context
+  const money = parseMoney(job.description, {
+    category: "internship",
+    defaultCurrency: "EUR",
+    title,
+    organization: job.company_name?.replace(/\s+/g, " ").trim(),
+    source: "arbeitnow",
+    isJobDescription: true,
+  });
   const stipMin = money?.min && money.min > 0 ? money.min : undefined;
   const stipMax = money?.max && money.max > 0 ? money.max : undefined;
   const hasStipend = stipMax !== undefined;
@@ -87,7 +96,7 @@ function normalize(job: ArbeitnowJob): Opportunity | null {
     stipendMin: stipMin,
     stipendMax: stipMax,
     stipendPeriod: hasStipend ? "month" : undefined,
-    currency: hasStipend ? (money?.currency as "INR" | "USD") : undefined,
+    currency: hasStipend ? money?.currency : undefined,
     eligibility,
   });
 }

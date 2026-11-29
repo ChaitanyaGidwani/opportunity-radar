@@ -2,6 +2,7 @@ import type { Eligibility, Opportunity, SourceAdapter } from "../types";
 import { buildTags, canonicalizeTerms } from "../normalize";
 import { parseMoney, parseRangeEnd, parseRangeStart, toISO } from "../parse";
 import { BOT_UA, buildOpportunity, fetchJson, snippet } from "./_shared";
+import { canBeInternship } from "../classify";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Greenhouse ATS Job Board API — the internship backbone. Zero-auth public JSON.
@@ -55,14 +56,6 @@ const BOARDS: GhBoard[] = [
   { token: "thetradedesk", label: "The Trade Desk", domain: "thetradedesk.com" },
 ];
 
-// Title gate: keep only early-career roles (per task spec).
-const EARLY_CAREER_RE =
-  /intern|graduate|trainee|campus|apprentic|fresher|early[- ]?career|new[- ]?grad|university/i;
-// Exclude senior roles that incidentally contain a gate word
-// (e.g. "University Recruiting Manager", "Graduate Program Lead" are fine to keep,
-// but "Senior … Internal Audit" must not slip through via "intern").
-const FALSE_POSITIVE_RE = /\binternal\b|\binternational\b|\bintern(?:al)? (?:audit|control)/i;
-
 const REMOTE_RE = /remote|anywhere|work[- ]?from[- ]?home|wfh/i;
 // India geo hints — used only to flag/keep India-relevant rows in the summary,
 // never to hard-filter (a remote global role is valid for Indian students too).
@@ -111,13 +104,6 @@ const SOURCE = "greenhouse";
 const SOURCE_LABEL = "Greenhouse";
 const PER_TOKEN_TIMEOUT_MS = 12_000;
 
-function isEarlyCareer(title: string): boolean {
-  if (!title) return false;
-  if (FALSE_POSITIVE_RE.test(title) && !/\bintern(?:ship)?\b/i.test(title.replace(FALSE_POSITIVE_RE, "")))
-    return false;
-  return EARLY_CAREER_RE.test(title);
-}
-
 /** Pull free-text terms (departments + a metadata "skills"/"function" field) for tagging. */
 function explicitTerms(job: GhJob): string[] {
   const terms: string[] = [];
@@ -146,7 +132,6 @@ function deriveEligibility(job: GhJob, locName: string): Eligibility | undefined
 function normalize(job: GhJob, board: GhBoard): Opportunity | null {
   if (!job.absolute_url || !job.title) return null;
   const title = job.title.trim();
-  if (!isEarlyCareer(title)) return null;
 
   const locName = job.location?.name?.trim();
   const isRemote = !!locName && REMOTE_RE.test(locName);
@@ -157,10 +142,27 @@ function normalize(job: GhJob, board: GhBoard): Opportunity | null {
     toISO(job.application_deadline ?? undefined) ??
     (job.content ? parseRangeEnd(decodeHtml(job.content)) : undefined);
 
+  // Denylist & internship classifier check:
+  // Senior, Principal, Staff, Lead, New Grad, Early Career can never be internships.
+  // Flag and drop internships with deadlines > 12 months out.
+  if (!canBeInternship(title, { deadline, source: SOURCE, organization: board.label })) {
+    return null;
+  }
+
   const postedAt = toISO(job.first_published) ?? toISO(job.updated_at);
 
   // Stipend is almost never structured; try the description blob if present.
-  const money = job.content ? parseMoney(snippet(decodeHtml(job.content), 600)) : undefined;
+  const defaultCurrency = locName && INDIA_RE.test(locName) ? "INR" : "USD";
+  const money = job.content
+    ? parseMoney(decodeHtml(job.content), {
+        category: "internship",
+        defaultCurrency,
+        title,
+        organization: job.company_name?.trim() || board.label,
+        source: SOURCE,
+        isJobDescription: true,
+      })
+    : undefined;
   const stipendMin = money && money.min ? money.min : undefined;
   const stipendMax = money && money.max ? money.max : undefined;
 
