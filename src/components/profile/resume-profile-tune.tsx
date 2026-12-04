@@ -28,12 +28,21 @@ export function ResumeProfileTune() {
       const form = new FormData();
       form.append("resume", file);
       const res = await fetch("/api/ai/resume", { method: "POST", body: form });
-      if (!res.ok) {
-        const d = await res.json();
-        throw new Error(d.error || "Upload failed");
+      const raw = await res.text();
+      let parsed: { error?: string; analysis?: ResumeAnalysis } | null = null;
+      try {
+        parsed = JSON.parse(raw) as { error?: string; analysis?: ResumeAnalysis };
+      } catch {
+        throw new Error(
+          res.ok
+            ? "Server returned an unexpected non-JSON response."
+            : `Upload failed (HTTP ${res.status}). Check server logs or try again.`,
+        );
       }
-      const json = await res.json();
-      setAnalysis(json.analysis);
+      if (!res.ok) {
+        throw new Error(parsed?.error || `Upload failed (HTTP ${res.status})`);
+      }
+      setAnalysis(parsed.analysis ?? null);
       pushToast("Document analyzed successfully!", "success");
     } catch (err: any /* eslint-disable-line @typescript-eslint/no-explicit-any */) {
       setError(err.message || "Failed to analyze document");

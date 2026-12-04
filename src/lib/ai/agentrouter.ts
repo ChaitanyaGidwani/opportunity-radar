@@ -81,6 +81,9 @@ async function extractErrorMessage(res: Response): Promise<string> {
   try {
     const text = await res.text();
     if (!text) return `AgentRouter HTTP ${res.status}`;
+    if (/^\s*<(?:!doctype|html)\b/i.test(text) || res.headers.get("content-type")?.includes("text/html")) {
+      return `AgentRouter returned an HTML page (HTTP ${res.status}) instead of JSON — check AGENTROUTER_BASE_URL or upstream WAF/Cloudflare blocking.`;
+    }
     try {
       const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
       return parsed.error?.message || parsed.message || text;
@@ -92,9 +95,27 @@ async function extractErrorMessage(res: Response): Promise<string> {
   }
 }
 
+async function parseChatCompletionJSON(res: Response, endpoint: string): Promise<ChatCompletionResponse> {
+  const raw = await res.text();
+  if (/^\s*<(?:!doctype|html)\b/i.test(raw) || res.headers.get("content-type")?.includes("text/html")) {
+    throw new AgentRouterError(
+      `Upstream returned HTML (HTTP ${res.status}) from ${endpoint} instead of JSON. This usually means Cloudflare/WAF blocked the request or AGENTROUTER_BASE_URL is incorrect.`,
+      res.status || 502,
+    );
+  }
+  try {
+    return JSON.parse(raw) as ChatCompletionResponse;
+  } catch {
+    throw new AgentRouterError(
+      `Upstream returned invalid JSON from ${endpoint}: ${raw.slice(0, 120)}`,
+      res.status || 502,
+    );
+  }
+}
+
 async function postChatCompletion(
   payload: ChatCompletionPayload,
-): Promise<Response> {
+): Promise<{ res: Response; endpoint: string }> {
   const { apiKey, endpoint } = getAgentRouterConfig();
   if (!apiKey) {
     throw new AgentRouterError("AGENTROUTER_API_KEY is not configured", 500);
@@ -104,6 +125,7 @@ async function postChatCompletion(
     fetch(endpoint, {
       method: "POST",
       headers: {
+        Accept: "application/json",
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
@@ -141,7 +163,7 @@ async function postChatCompletion(
     throw new AgentRouterError(msg, res.status);
   }
 
-  return res;
+  return { res, endpoint };
 }
 
 function stripReasoningTags(text: string): string {
@@ -170,7 +192,7 @@ export async function generateJSON<T>(
   maxTokens = 4096,
 ): Promise<T> {
   const { model } = getAgentRouterConfig();
-  const res = await postChatCompletion({
+  const { res, endpoint } = await postChatCompletion({
     model,
     messages: [
       { role: "system", content: systemPrompt },
@@ -181,7 +203,7 @@ export async function generateJSON<T>(
     response_format: { type: "json_object" },
   });
 
-  const data = (await res.json()) as ChatCompletionResponse;
+  const data = await parseChatCompletionJSON(res, endpoint);
   const content = data.choices?.[0]?.message?.content ?? "{}";
   return extractJSONFromText<T>(content);
 }
@@ -192,7 +214,7 @@ export async function generateText(
   userPrompt: string,
 ): Promise<string> {
   const { model } = getAgentRouterConfig();
-  const res = await postChatCompletion({
+  const { res, endpoint } = await postChatCompletion({
     model,
     messages: [
       { role: "system", content: systemPrompt },
@@ -202,7 +224,7 @@ export async function generateText(
     max_tokens: 1024,
   });
 
-  const data = (await res.json()) as ChatCompletionResponse;
+  const data = await parseChatCompletionJSON(res, endpoint);
   return stripReasoningTags(data.choices?.[0]?.message?.content ?? "");
 }
 
@@ -212,7 +234,7 @@ export async function generateStream(
   userPrompt: string,
 ): Promise<ReadableStream<Uint8Array> | null> {
   const { model } = getAgentRouterConfig();
-  const res = await postChatCompletion({
+  const { res } = await postChatCompletion({
     model,
     messages: [
       { role: "system", content: systemPrompt },
