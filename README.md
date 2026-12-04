@@ -14,7 +14,7 @@ Live Link : https://opportunity-radar-theta.vercel.app/feed
 | **Live aggregation** | 15 source adapters fetched server-side, cached, deduped. Verified live: **213+ opportunities** across all categories on first scan. |
 | **Eligibility-aware filtering** | Branch, year, CGPA, state, category, gender → opportunities you *can't* apply to are hidden. Missing fields default to *eligible* so noisy data never wrongly hides a match. |
 | **Transparent ranking** | A deterministic weighted score (no ML training, no pay-to-rank) with a free **"why this matched you"** explanation on every card. |
-| **AI insight layer** | Dual-LLM backend (Groq → Gemini fallback) powers AI summaries, match explanations, smart tags, deadline intelligence, resume analysis, side-by-side comparisons, weekly digests and natural-language search. |
+| **AI insight layer** | AgentRouter (`deepseek-v4.1-flash`) powers AI summaries, match explanations, smart tags, deadline intelligence, resume analysis, side-by-side comparisons, weekly digests and natural-language search. |
 | **Deadline nudges** | Reminders at **T-14d / T-7d / T-3d / T-1d / T-3h** via in-app center, **real browser push (web-push/VAPID)**, **email (via Resend)** and one-tap **Add-to-Calendar (.ics + Google)**. |
 | **Persistent profiles & auth** | Firebase Auth (Google sign-in) with Firestore-backed profiles, saved collections, and notification preferences that sync across devices. |
 | **Distinctive design** | A clean, light "signal" system — an authored cyan-teal palette, Bricolage Grotesque display type, category tiles, deadline-warmed countdowns, per-card match glyphs, a command palette (⌘K) and a floating tab bar. WCAG-minded, mobile-first. |
@@ -35,9 +35,10 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="your_firebase_storage_bucket"
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="your_messaging_sender_id"
 NEXT_PUBLIC_FIREBASE_APP_ID="your_app_id"
 
-# ── AI providers (at least one recommended) ──────────────────────────────────
-GROQ_API_KEY="your_groq_api_key"              # Primary — free at console.groq.com
-GEMINI_API_KEY="your_gemini_api_key"           # Fallback — free at aistudio.google.com/apikey
+# ── AI provider (AgentRouter) ───────────────────────────────────────────────
+AGENTROUTER_API_KEY="your_agentrouter_api_key"
+AGENTROUTER_BASE_URL="https://agentrouter.org/v1"  # Optional override
+AGENTROUTER_MODEL="deepseek-v4.1-flash"          # Optional override
 
 # ── Email notifications ─────────────────────────────────────────────────────
 RESEND_API_KEY="your_resend_api_key"           # Free at resend.com
@@ -137,13 +138,11 @@ Clusters cover ~50 Indian metros with renames (`Bangalore→Bengaluru`, `Gurgaon
 
 ## AI features (`src/lib/ai/`)
 
-A dual-LLM backend with automatic failover keeps AI features virtually immune to rate limits:
+All AI features run on **`deepseek-v4.1-flash`** through **AgentRouter** (`/v1/chat/completions`), with automatic retry/backoff on transient rate limits:
 
-| Chain | Model | Role |
+| Provider | Model | Role |
 | --- | --- | --- |
-| **Primary** | Groq `llama-3.3-70b-versatile` | Fastest inference; 100k TPD free tier |
-| **Fallback 1** | Groq `llama-3.1-8b-instant` | Auto-switches on 429; 500k TPD free tier |
-| **Fallback 2** | Google `gemini-2.5-flash` | Independent quota; used only when all Groq attempts exhaust |
+| **AgentRouter** | `deepseek-v4.1-flash` | Unified OpenAI-compatible Chat Completions endpoint |
 
 All AI responses are **file-cached for 7 days** (`.cache/ai/`) with content-hash invalidation — if an opportunity changes, the cache busts automatically.
 
@@ -196,7 +195,7 @@ Browser (Next.js 16 App Router, React 19, Tailwind v4, React Compiler)
 | **State** | Zustand | Client stores for profile, prefs, collections, nudges, command palette, theme, toasts |
 | **Auth** | Firebase Auth | Google sign-in with auth-guard wrapper |
 | **Database** | Firebase Firestore | Persistent user profiles, saved collections, notification preferences |
-| **AI** | Groq SDK + Google GenAI SDK | Dual-provider cascade with file-based response cache |
+| **AI** | AgentRouter (`deepseek-v4.1-flash`) | OpenAI-compatible `fetch` client with file-based response cache |
 | **Data pipeline** | File-cache + `SourceAdapter` contract | Production-shaped — swap the cache for Postgres/Prisma and run the aggregator on a cron without touching the UI |
 | **Push** | `web-push` (VAPID) + Service Worker | Zero-config local demo: VAPID keys auto-generated, subscriptions persisted to `.cache/` |
 | **Email** | Resend SDK | Integrated via Next.js serverless API routes |
@@ -252,7 +251,7 @@ src/
 │   ├── saved/               # Saved / collections client
 │   └── ui/                  # Shared primitives (button, modal, toaster, reveal, animated number)
 ├── lib/
-│   ├── ai/                  # AI orchestration (groq.ts, gemini.ts, prompts.ts, cache.ts)
+│   ├── ai/                  # AI orchestration (agentrouter.ts, prompts.ts, cache.ts)
 │   ├── aggregator/          # Concurrent adapter runner (Promise.allSettled)
 │   ├── sources/             # 14 source adapters + shared fetch/build utilities
 │   ├── corpus.ts            # Corpus entry-point for route handlers

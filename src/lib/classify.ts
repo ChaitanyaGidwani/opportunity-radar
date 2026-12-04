@@ -3,7 +3,7 @@ import { addToReviewQueue } from "./review-queue";
 /**
  * Title denylist: Roles that can NEVER be internships unless explicitly
  * tagged as an internship by the primary source.
- * The denylist runs first before any LLM / Groq call and wins.
+ * The denylist runs first before any LLM call and wins.
  */
 export const INTERNSHIP_TITLE_DENYLIST: RegExp[] = [
   /\bsenior\b/i,

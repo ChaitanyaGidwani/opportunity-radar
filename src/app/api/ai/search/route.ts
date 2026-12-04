@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateJSON } from "@/lib/ai/groq";
+import { generateJSON } from "@/lib/ai/agentrouter";
 import { aiRateLimit } from "@/lib/server/ai-guard";
 import { queryExpansionPrompt } from "@/lib/ai/prompts";
 import { getCorpus } from "@/lib/corpus";
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Query too short" }, { status: 400 });
     }
 
-    // Step 1: Expand query using Groq
+    // Step 1: Expand query using DeepSeek-V4.1-Flash via AgentRouter
     const { system, user } = queryExpansionPrompt(query);
     const expansion = await generateJSON<{ terms: string[] }>(system, user);
     const expandedTerms = Array.isArray(expansion.terms) ? expansion.terms : [];

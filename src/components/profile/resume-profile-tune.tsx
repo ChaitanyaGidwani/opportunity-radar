@@ -68,7 +68,7 @@ export function ResumeProfileTune() {
         <Sparkles size={16} className="text-purple-500 animate-pulse" /> Auto-Tune Preferences with AI
       </div>
       <p className="text-[13px] text-ink-2 mb-3 leading-relaxed">
-        Upload your resume or LinkedIn Profile (PDF/TXT). Our Groq AI engine will extract your exact skills, technologies, and education to personalize your opportunity feed automatically.
+        Upload your resume or LinkedIn Profile (PDF/TXT). Our AI engine will extract your exact skills, technologies, and education to personalize your opportunity feed automatically.
       </p>
 
       {!analysis ? (

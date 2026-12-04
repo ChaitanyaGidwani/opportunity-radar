@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateJSON } from "@/lib/ai/groq";
+import { generateJSON } from "@/lib/ai/agentrouter";
 import { aiRateLimit } from "@/lib/server/ai-guard";
 import { resumeAnalysisPrompt } from "@/lib/ai/prompts";
 import { peekCorpus } from "@/lib/store";
@@ -96,7 +96,7 @@ async function extractTextFromFile(
   // PDF: use pdf-parse to uncompress FlateDecode streams
   if (mimeType === "application/pdf" || fileName.endsWith(".pdf")) {
     try {
- 
+
       const pdfParseModule = await import("pdf-parse/lib/pdf-parse.js");
       const pdfParse = pdfParseModule.default || pdfParseModule;
       const data = await pdfParse(Buffer.from(buffer));

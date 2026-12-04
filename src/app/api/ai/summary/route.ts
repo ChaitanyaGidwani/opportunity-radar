@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateJSON } from "@/lib/ai/groq";
+import { generateJSON } from "@/lib/ai/agentrouter";
 import { aiRateLimit } from "@/lib/server/ai-guard";
 import { opportunitySummaryPrompt } from "@/lib/ai/prompts";
 import { getCachedAI, setCachedAI, contentHash } from "@/lib/ai/cache";

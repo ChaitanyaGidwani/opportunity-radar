@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateJSON } from "@/lib/ai/groq";
+import { generateJSON } from "@/lib/ai/agentrouter";
 import { aiRateLimit } from "@/lib/server/ai-guard";
 import { weeklyDigestPrompt } from "@/lib/ai/prompts";
 import { getCorpus } from "@/lib/corpus";
